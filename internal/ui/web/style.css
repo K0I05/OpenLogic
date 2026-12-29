@@ -57,11 +57,12 @@ label.c { display: inline-flex; align-items: center; gap: 6px; height: 28px; whi
 .lock { padding: 0 9px; border-radius: 3px; }
 .lock.open { background: var(--warn); color: var(--face); font-weight: 700; }
 
-main { display: grid; grid-template-columns: 262px minmax(0, 1fr) 372px; gap: 8px; padding: 0 8px; min-height: 0; }
+main { display: grid; grid-template-columns: 236px minmax(0, 1fr) 372px; gap: 8px; padding: 0 8px; min-height: 0; }
 .face { background: var(--face); border: 1px solid var(--line); border-radius: 5px; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .head { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .head .grow { flex: 1; }
-.list + *, .scroll + .head { flex-wrap: wrap; }
+.scroll + .head { flex-wrap: wrap; padding-inline: 8px; }
+.scroll + .head button { padding-inline: 8px; }
 .scroll { overflow: auto; min-height: 0; flex: 1; }
 .pad { padding: 10px; display: grid; gap: 10px; align-content: start; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
@@ -83,11 +84,11 @@ main { display: grid; grid-template-columns: 262px minmax(0, 1fr) 372px; gap: 8p
 table { border-collapse: collapse; width: 100%; }
 th { position: sticky; top: 0; background: var(--inset); text-align: left; font-weight: 400; color: var(--soft); font-size: 12px; padding: 4px 8px; z-index: 1; }
 td { padding: 2px 8px; border-top: 1px solid var(--line); height: 29px; }
-td.v { font-size: 14px; font-variant-numeric: tabular-nums; font-weight: 700; overflow-wrap: anywhere; }
+td.v { font-size: 14px; font-variant-numeric: tabular-nums; font-weight: 700; min-width: 104px; overflow-wrap: break-word; }
 td.a, td.h { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
 td.h { color: var(--soft); max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 td input:not([type=checkbox]), td select { border-color: transparent; background: none; height: 25px; width: 100%; }
-td select { min-width: 118px; padding-block: 0; }
+td select { min-width: 100px; padding-block: 0; }
 td select option { background: var(--face); }
 td input:hover, td select:hover, td input:focus, td select:focus { border-color: var(--strong) !important; }
 td.v input { font-weight: 700; font-size: 14px; }

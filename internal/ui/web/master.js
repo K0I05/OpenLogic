@@ -1,4 +1,4 @@
-import { $, el, fill, options, select, field, check, toast, act, call, sentence, state, listen, debounce, download, openFile, format, parse, tableOf, serialFields, ask, tabs, Traffic, NOTATIONS, TABLES, ORDERS, TYPES } from "./common.js";
+import { $, el, fill, keepTyping, options, select, field, check, toast, act, call, sentence, state, listen, debounce, download, openFile, format, parse, tableOf, serialFields, ask, tabs, Traffic, NOTATIONS, TABLES, ORDERS, TYPES } from "./common.js";
 
 let S; // state from the program: config, status, results, ports
 let current; // selected poll ID
@@ -147,11 +147,11 @@ function drawResult(rebuild) {
   } else out.replaceChildren();
   const rows = r?.rows || [];
   if (!rows.length) { box.replaceChildren(el("p.empty", {}, r?.outcome === "ok" ? "The device answered with no data." : S.status.state === "connected" ? "Press \"Read once\", or start polling, to see values here." : "Connect, then read this poll to see values here.")); box.rows = null; return; }
-  const shape = p.id + rows.map((x) => x.key + x.type + x.address + (x.error ? "!" : "")).join() + JSON.stringify(p.fields || {});
+  const shape = p.id + rows.map((x) => x.key + x.type + x.address + x.unit + (x.error ? "!" : "")).join();
   if (rebuild || box.shape !== shape || !box.rows) {
     const bits = isBits(p.fc);
     box.rows = rows.map((x) => rowFor(p, x, bits));
-    box.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ["Address", "Name", ...(bits ? [] : ["Type"]), "Value", ...(bits ? [] : ["Unit", "Bytes"]), "Chart", ""].map((h) => el("th", {}, h)))), el("tbody", {}, box.rows.map((x) => x.tr))));
+    keepTyping(box, () => box.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ["Address", "Name", ...(bits ? [] : ["Type"]), "Value", ...(bits ? [] : ["Unit", "Bytes"]), "Chart", ""].map((h) => el("th", {}, h)))), el("tbody", {}, box.rows.map((x) => x.tr)))));
     box.shape = shape;
   }
   rows.forEach((x, i) => {
@@ -178,7 +178,7 @@ function rowFor(p, x, bits) {
   const value = el("td.v"), hex = bits ? null : el("td.h");
   const writable = p.fc === 1 || p.fc === 3;
   const tr = el("tr", {}, el("td.a", {}, x.address),
-    el("td", {}, el("input", { value: x.name, placeholder: "Add a name", "aria-label": "Name of " + x.address, onchange: (e) => setField(p, x.key, { name: e.target.value.trim() }) })),
+    el("td", {}, el("input", { value: f.name || "", placeholder: "Add a name", "aria-label": "Name of " + x.address, onchange: (e) => setField(p, x.key, { name: e.target.value.trim() }) })),
     !bits && el("td", {}, select([["", "As poll"], ...TYPES, ...(p.reg32 ? [["event", "Enron event"]] : [])], f.type || "", (v) => setField(p, x.key, { type: v }), { "aria-label": "Type of " + x.address })),
     value, !bits && el("td", {}, x.unit), hex,
     el("td", {}, el("input", { type: "checkbox", checked: charted.has(id), disabled: x.num === null && !["u16", "i16", "f32", "bit"].includes(x.type), "aria-label": "Chart " + x.address, onchange: (e) => {

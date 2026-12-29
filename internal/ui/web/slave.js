@@ -1,4 +1,4 @@
-import { $, el, fill, select, field, check, toast, act, call, sentence, state, listen, debounce, download, openFile, format, parse, tableOf, serialFields, ask, tabs, Traffic, NOTATIONS, TABLES, ORDERS, TYPES } from "./common.js";
+import { $, el, fill, keepTyping, select, field, check, toast, act, call, sentence, state, listen, debounce, download, openFile, format, parse, tableOf, serialFields, ask, tabs, Traffic, NOTATIONS, TABLES, ORDERS, TYPES } from "./common.js";
 
 let S, current;
 const traffic = new Traffic($("#traffic"));
@@ -98,7 +98,7 @@ function drawCells(rebuild) {
   const b = block(), box = $("#values"), cells = b && S.cells[b.id];
   if (!box || !cells) return;
   const bits = isBits(b.fc);
-  const shape = b.id + cells.map((c) => c.address + c.type).join() + JSON.stringify(b.items.map((i) => [i.name, i.type, i.signal]));
+  const shape = b.id + cells.map((c) => c.address + c.type).join() + JSON.stringify(b.items.map((i) => [i.type, i.signal]));
   if (rebuild || box.shape !== shape) {
     box.rows = cells.slice(0, b.items.length).map((c, i) => {
       const it = b.items[i];
@@ -110,7 +110,7 @@ function drawCells(rebuild) {
         vcell, hex, el("td", {}, el("button.plain", { onclick: () => signal(b, i, bits) }, signalName(it.signal))));
       return { tr, value, vcell, hex };
     });
-    box.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ["Address", "Name", ...(bits ? [] : ["Type"]), "Value", ...(bits ? [] : ["Bytes"]), "Signal"].map((h) => el("th", {}, h)))), el("tbody", {}, box.rows.map((r) => r.tr))));
+    keepTyping(box, () => box.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ["Address", "Name", ...(bits ? [] : ["Type"]), "Value", ...(bits ? [] : ["Bytes"]), "Signal"].map((h) => el("th", {}, h)))), el("tbody", {}, box.rows.map((r) => r.tr)))));
     box.shape = shape;
   }
   box.rows.forEach((r, i) => {

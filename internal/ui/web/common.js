@@ -21,6 +21,18 @@ export function el(spec, props = {}, ...kids) {
 // fill replaces the content of e, skipping parts that do not apply.
 export const fill = (e, ...kids) => e.replaceChildren(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
 
+// keepTyping runs a redraw and puts back the text and focus of the field that
+// the user is typing in.
+export function keepTyping(box, redraw) {
+  const a = document.activeElement, name = box.contains(a) && a.getAttribute("aria-label");
+  const typing = name && a.matches("input:not([type=checkbox])") ? [a.value, a.selectionStart, a.selectionEnd] : null;
+  redraw();
+  const b = name && box.querySelector(`[aria-label="${CSS.escape(name)}"]`);
+  if (!b) return;
+  b.focus();
+  if (typing) { b.value = typing[0]; b.setSelectionRange(typing[1], typing[2]); }
+}
+
 export const options = (pairs, value) => pairs.map(([v, t]) => el("option", { value: v, selected: String(v) === String(value) }, t));
 export const select = (pairs, value, onchange, props = {}) => el("select", { ...props, onchange: (e) => onchange(e.target.value) }, options(pairs, value));
 export const field = (label, control) => el("label.f", {}, label, control);
