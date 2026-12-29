@@ -85,9 +85,23 @@ export function download(path) {
   const a = el("a", { href: `/api/${path}?t=${encodeURIComponent(token)}`, download: "" });
   document.body.append(a); a.click(); a.remove();
 }
-export function openFile(onload) {
-  const i = el("input", { type: "file", accept: ".json,application/json" });
-  i.onchange = async () => { if (i.files[0]) onload(await i.files[0].text()); };
+// saveText downloads text that the page already has.
+export function saveText(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = el("a", { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+export function openFile(onload, accept = ".json,application/json") {
+  const i = el("input", { type: "file", accept });
+  i.onchange = async () => {
+    if (!i.files[0]) return;
+    const b = await i.files[0].arrayBuffer();
+    let text;
+    // Excel saves plain CSV in the Windows code page, which matters for units such as °C.
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { text = new TextDecoder("windows-1252").decode(b); }
+    onload(text, i.files[0].name);
+  };
   i.click();
 }
 

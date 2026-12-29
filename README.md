@@ -21,8 +21,9 @@ To try the tools without hardware, start the slave with "Network, Modbus TCP" on
 ## TCP client and serial master
 
 - **Polls:** any number of reads, each with its own unit, table, range, data types and repeat time.
+- **Register lists:** the registers you choose, from any table and in any order, each with a label, type, byte order, scaling and unit. Neighbouring registers share a request, and a register that the device refuses does not hide the others. "Make register list" turns a poll into a list.
 - **Data types:** signed, unsigned, hexadecimal, binary and BCD at 16 and 32 bits, 64-bit integers, 32-bit and 64-bit floats, and text, in all four byte orders. Types can differ per register. Changing a type re-reads the last reply without asking the device again.
-- **Labels:** names, units and scaling per value.
+- **Labels:** names, units and scaling per value, in polls and in register lists.
 - **Addresses:** 0-based, 1-based or 40001 style.
 - **Writing:** functions 05, 06, 15, 16 and 22. Writing is locked each time the program starts, until you turn on "Allow writes".
 - **Find:** unit IDs that answer, address ranges that can be read, and, on a serial port, the baud rate and parity.
@@ -32,6 +33,19 @@ To try the tools without hardware, start the slave with "Network, Modbus TCP" on
 - **Logging:** values to CSV files in `Documents/OpenLogic/logs`, and a chart of up to six values.
 - **Enron Modbus:** 32-bit registers, the event log (register 32) and history archives (registers 701 to 799).
 - **Serial extras:** RTS control for converters and radios, echo removal and two-byte unit IDs.
+
+### Saving register lists
+
+"Save" at the top stores the whole session: connection, polls and register lists. "Save list" stores one register list as a CSV file, and "Open list" adds one from a file, so that you can reuse it for other devices or prepare it in a spreadsheet:
+
+```csv
+Label,Unit ID,Table,Address (40001 style),Type,Characters,Byte order,Factor,Offset,Unit
+Tank level,1,Holding register,40001,Unsigned 16,,ABCD,0.1,0,m
+Flow,1,Holding register,40011,Float 32,,CDAB,1,0,m³/h
+Pump running,1,Coil,00001,Bit,,,,,
+```
+
+Only the address column is required. Name it `Address (0-based)`, `Address (1-based)` or `Address (40001 style)`; with just `Address`, the numbers are read in the style that the program is set to. The file does not store the repeat time.
 
 ## Serial slave
 

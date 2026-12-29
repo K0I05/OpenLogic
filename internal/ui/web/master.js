@@ -1,4 +1,4 @@
-import { $, el, fill, keepTyping, options, select, field, check, toast, act, call, sentence, state, listen, debounce, download, openFile, format, parse, tableOf, serialFields, ask, tabs, Traffic, NOTATIONS, TABLES, ORDERS, TYPES } from "./common.js";
+import { $, el, fill, keepTyping, options, select, field, check, toast, act, call, sentence, state, listen, debounce, download, saveText, openFile, format, parse, tableOf, serialFields, ask, tabs, Traffic, NOTATIONS, TABLES, ORDERS, TYPES } from "./common.js";
 
 let S; // state from the program: config, status, results, ports
 let current; // selected poll ID
@@ -6,6 +6,7 @@ const history = new Map(); // "poll/key" -> [{t, v}] for charted values
 const charted = new Set();
 const traffic = new Traffic($("#traffic"));
 const poll = () => S.config.polls.find((p) => p.id === current);
+const isList = (p) => p?.kind === "list";
 const isBits = (fc) => fc === 1 || fc === 2 || fc === 5 || fc === 15;
 
 const push = debounce(async () => {
@@ -73,7 +74,7 @@ function drawPolls() {
     const item = el("li", { role: "option", tabIndex: 0, onclick: () => pick(p.id), onkeydown: (e) => { if (e.target === item && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(p.id); } } },
       el("input", { type: "checkbox", checked: p.enabled, title: "Include in repeated polling", onclick: (e) => e.stopPropagation(), onchange: (e) => { p.enabled = e.target.checked; push(); } }),
       el("span.lamp" + (lampFor(r) ? "." + lampFor(r) : "")), el("b", {}, p.name || "Unnamed poll"),
-      el("small", {}, r?.outcome ? (r.outcome === "ok" ? `${r.ms.toFixed(1)} ms, ${r.stats.ok} of ${r.stats.sent} answered` : sentence(r.message)) : `Unit ${p.unit}, from ${p.address}`));
+      el("small", {}, r?.outcome ? (r.outcome === "ok" ? `${r.ms.toFixed(1)} ms, ${r.stats.ok} of ${r.stats.sent} answered` : sentence(r.message)) : isList(p) ? `Unit ${p.unit}, ${p.registers.length} registers` : `Unit ${p.unit}, from ${p.address}`));
     item.setAttribute("aria-selected", p.id === current);
     return item;
   }));
@@ -81,7 +82,7 @@ function drawPolls() {
     el("div.head", {}, el("h2", {}, "Polls"), el("span.grow"),
       el("button" + (st.polling ? "" : ".main"), { disabled: !S.config.polls.length, onclick: async () => { if (!st.polling && !(await pushNow())) return; act("polling", { on: !st.polling }); } }, st.polling ? "Stop polling" : "Start polling")),
     el("div.scroll", {}, list),
-    el("div.head", { style: "border-top:1px solid var(--line);border-bottom:0" }, el("button", { onclick: () => addPoll() }, "Add poll"), poll() && el("button", { onclick: () => addPoll(poll()) }, "Duplicate"), poll() && el("button", { onclick: removePoll }, "Remove")));
+    el("div.head", { style: "border-top:1px solid var(--line);border-bottom:0" }, el("button", { onclick: () => addPoll(), title: "Reads one range of registers or coils" }, "Add poll"), el("button", { onclick: () => addList(), title: "Reads registers that you choose and label" }, "Add register list"), el("button", { onclick: openList, title: "Opens a register list saved as a CSV file" }, "Open list"), poll() && el("button", { onclick: () => addPoll(poll()) }, "Duplicate"), poll() && el("button", { onclick: removePoll }, "Remove")));
 }
 function addPoll(from = {}) {
   const n = S.config.notation, id = "p" + Date.now().toString(36);
@@ -105,7 +106,8 @@ function pick(id) { current = id; drawPolls(); drawData(); }
 // ---- Selected poll ----------------------------------------------------------
 function drawData() {
   const root = $("#data"), p = poll();
-  if (!p) { fill(root, el("p.empty", {}, "A poll reads a range of coils or registers. Add one to begin.")); return; }
+  if (!p) { fill(root, el("p.empty", {}, "A poll reads a range of coils or registers. A register list reads the registers you choose, each with its own label. Add one to begin.")); return; }
+  if (isList(p)) { drawList(root, p); return; }
   const bits = isBits(p.fc), n = S.config.notation;
   const set = (k, num, redraw) => (v) => { p[k] = num ? Number(v) : v; push(); if (redraw) drawData(); drawPolls(); };
   const start = parse(p.address, n, p.fc);
@@ -121,21 +123,27 @@ function drawData() {
     field("Unit ID", el("input.w40", { value: p.unit, inputMode: "numeric", onchange: (e) => set("unit", true)(e.target.value) })),
     field("Table", select(TABLES, p.fc, (v) => { const a = parse(p.address, n, p.fc); p.fc = Number(v); if (a !== null) p.address = format(a, n, p.fc); push(); drawData(); drawPolls(); })),
     field("Start", addr),
-    field("Addresses as", select(NOTATIONS, n, (v) => {
-      for (const q of S.config.polls) { const a = parse(q.address, n, q.fc); if (a !== null) q.address = format(a, v, q.fc); }
-      const w = parse(W.address, n, W.fc);
-      if (w !== null) W.address = format(w, v, W.fc);
-      S.config.notation = v; drawWrite(); push(); drawData(); drawPolls();
-    })),
+    notationField(),
     field(special && start !== 32 ? "Record" : "Count", el("input.w60", { value: p.count, inputMode: "numeric", onchange: (e) => set("count", true)(e.target.value) })),
     !bits && field("Show as", select(p.reg32 ? [...TYPES, ["event", "Enron event"]] : TYPES, p.type, set("type", false, true))),
     !bits && p.type === "text" && field("Characters", el("input.w60", { value: p.chars || 2, inputMode: "numeric", onchange: (e) => set("chars", true)(e.target.value) })),
     !bits && field("Byte order", select(ORDERS, p.order, set("order"))),
     field("Repeat (ms)", el("input.w60", { value: p.intervalMs, inputMode: "numeric", onchange: (e) => set("intervalMs", true)(e.target.value) })),
     !bits && check("32-bit registers", p.reg32, (on) => { p.reg32 = on; if (on && p.type === "u16") p.type = "f32"; push(); drawData(); }, { title: "Enron Modbus: every register holds 4 bytes" }),
-    el("button.main", { type: "submit" }, "Read once"));
+    el("button.main", { type: "submit" }, "Read once"),
+    !special && el("button", { type: "button", title: "Makes a register list from this range. If some registers have names, only those are used.", onclick: () => listFrom(p) }, "Make register list"));
   fill(root, form, el("div", { id: "outcome" }), el("div.scroll", { id: "values" }));
   drawResult(true);
+}
+
+function notationField() {
+  const n = S.config.notation;
+  return field("Addresses as", select(NOTATIONS, n, (v) => {
+    for (const q of S.config.polls.flatMap((p) => [p, ...(p.registers || [])])) { const a = parse(q.address, n, q.fc); if (a !== null) q.address = format(a, v, q.fc); }
+    const w = parse(W.address, n, W.fc);
+    if (w !== null) W.address = format(w, v, W.fc);
+    S.config.notation = v; drawWrite(); push(); drawData(); drawPolls();
+  }));
 }
 
 function drawResult(rebuild) {
@@ -143,8 +151,9 @@ function drawResult(rebuild) {
   if (!out) return;
   if (r && r.outcome && r.outcome !== "ok") {
     out.replaceChildren(el("div.note." + (lampFor(r) || "warn"), {}, el("b", {}, sentence(r.message)), r.hints?.length ? el("ul", {}, r.hints.map((h) => el("li", {}, h))) : null,
-      r.rows?.length ? el("p.soft", {}, "The values below are from " + new Date(r.rowsTime).toLocaleTimeString() + ".") : null));
+      r.rows?.length && !isList(p) ? el("p.soft", {}, "The values below are from " + new Date(r.rowsTime).toLocaleTimeString() + ".") : null));
   } else out.replaceChildren();
+  if (isList(p)) { listValues(p, r); return; }
   const rows = r?.rows || [];
   if (!rows.length) { box.replaceChildren(el("p.empty", {}, r?.outcome === "ok" ? "The device answered with no data." : S.status.state === "connected" ? "Press \"Read once\", or start polling, to see values here." : "Connect, then read this poll to see values here.")); box.rows = null; return; }
   const shape = p.id + rows.map((x) => x.key + x.type + x.address + x.unit + (x.error ? "!" : "")).join();
@@ -181,13 +190,16 @@ function rowFor(p, x, bits) {
     el("td", {}, el("input", { value: f.name || "", placeholder: "Add a name", "aria-label": "Name of " + x.address, onchange: (e) => setField(p, x.key, { name: e.target.value.trim() }) })),
     !bits && el("td", {}, select([["", "As poll"], ...TYPES, ...(p.reg32 ? [["event", "Enron event"]] : [])], f.type || "", (v) => setField(p, x.key, { type: v }), { "aria-label": "Type of " + x.address })),
     value, !bits && el("td", {}, x.unit), hex,
-    el("td", {}, el("input", { type: "checkbox", checked: charted.has(id), disabled: x.num === null && !["u16", "i16", "f32", "bit"].includes(x.type), "aria-label": "Chart " + x.address, onchange: (e) => {
-      if (e.target.checked) { if (charted.size >= 6) { e.target.checked = false; toast("The chart shows up to 6 values. Remove one first."); return; } charted.add(id); history.set(id, history.get(id) || []); showTab("chart"); } else { charted.delete(id); history.delete(id); }
-      drawTrends();
-    } })),
+    el("td", {}, chartBoxFor(id, x.address, x.num === null && !["u16", "i16", "f32", "bit"].includes(x.type))),
     el("td", { style: "white-space:nowrap" }, !bits && el("button.plain", { onclick: () => scaleDialog(p, x) }, "Scale"),
       writable && el("button.plain", { onclick: () => prefill(p, x, value.textContent) }, "Write")));
   return { tr, value, hex, seen: false };
+}
+function chartBoxFor(id, name, disabled) {
+  return el("input", { type: "checkbox", checked: charted.has(id), disabled, "aria-label": "Chart " + name, onchange: (e) => {
+    if (e.target.checked) { if (charted.size >= 6) { e.target.checked = false; toast("The chart shows up to 6 values. Remove one first."); return; } charted.add(id); history.set(id, history.get(id) || []); showTab("chart"); } else { charted.delete(id); history.delete(id); }
+    drawTrends();
+  } });
 }
 function scaleDialog(p, x) {
   const f = p.fields?.[x.key] || {};
@@ -195,6 +207,126 @@ function scaleDialog(p, x) {
     { key: "scale", label: "Factor", kind: "number" }, { key: "offset", label: "Offset", kind: "number" }, { key: "unit", label: "Unit, such as °C or kPa" },
     ...((f.type || p.type) === "text" ? [{ key: "chars", label: "Characters", kind: "number" }] : []),
   ], { scale: f.scale || 1, offset: f.offset || 0, unit: f.unit || "", chars: f.chars || p.chars || 2 }, (v) => setField(p, x.key, v));
+}
+
+// ---- Register lists ---------------------------------------------------------
+const SHORT_TABLES = [[3, "Holding"], [4, "Input"], [1, "Coil"], [2, "Discrete"]];
+const SIZES = { u32: 4, i32: 4, f32: 4, hex32: 4, bcd32: 4, u64: 8, i64: 8, f64: 8 };
+const sizeOf = (p, r) => (isBits(r.fc) ? 1 : Math.ceil((r.type === "text" ? r.chars || 2 : SIZES[r.type] || 2) / (p.reg32 ? 4 : 2)));
+let lastID = 0;
+const newID = () => "r" + Date.now().toString(36) + (lastID++).toString(36);
+
+function addList(from = {}) {
+  const p = addPoll({ kind: "list", name: "Register list", registers: [], ...from });
+  if (!p.registers.length) addRegister(p);
+}
+function openList() {
+  openFile(async (text, file) => {
+    const p = await act("import-list", { text });
+    if (p) addList({ ...p, name: file.replace(/\.[^.]*$/, "") });
+  }, ".csv,text/csv");
+}
+async function saveList(p) {
+  if (!(await pushNow())) return;
+  const text = await act("export-list", { id: p.id });
+  if (text) saveText((p.name.replace(/[<>:"/\\|?*]/g, "_").trim() || "registers") + ".csv", text);
+}
+function listFrom(p) {
+  const bits = isBits(p.fc), n = S.config.notation, start = parse(p.address, n, p.fc);
+  if (start === null) { toast("Correct the start address first."); return; }
+  const all = [];
+  for (let off = 0; off < p.count;) {
+    const f = p.fields?.[bits ? off : off * (p.reg32 ? 2 : 1)] || {};
+    const r = { id: newID(), label: f.name || "", fc: p.fc, address: format(start + off, n, p.fc), type: f.type || p.type, chars: f.type ? f.chars : p.chars, order: p.order, scale: f.scale, offset: f.offset, unit: f.unit };
+    all.push(r);
+    off += sizeOf(p, r);
+  }
+  const named = all.filter((r) => r.label);
+  addList({ name: p.name + " list", unit: p.unit, reg32: p.reg32, intervalMs: p.intervalMs, registers: named.length ? named : all });
+}
+function addRegister(p) {
+  const last = p.registers.at(-1), n = S.config.notation;
+  const r = { id: newID(), label: "", fc: 3, address: format(0, n, 3), type: p.reg32 ? "f32" : "u16", order: "ABCD" };
+  if (last) {
+    const a = parse(last.address, n, last.fc);
+    Object.assign(r, { fc: last.fc, type: last.type, order: last.order, chars: last.chars });
+    r.address = format(a === null ? 0 : Math.min(a + sizeOf(p, last), 65535), n, r.fc);
+  }
+  p.registers.push(r);
+  push(); drawData(); drawPolls();
+  $("#values tbody tr:last-child input")?.focus();
+}
+
+function drawList(root, p) {
+  const set = (k, num) => (e) => { p[k] = num ? Number(e.target.value) : e.target.value; push(); drawPolls(); };
+  const form = el("form.row", { style: "padding:8px 10px", onsubmit: async (e) => { e.preventDefault(); document.activeElement?.blur(); if (await pushNow()) act("send", { id: p.id }); } },
+    field("List name", el("input.w150", { value: p.name, onchange: set("name") })),
+    field("Unit ID", el("input.w40", { value: p.unit, inputMode: "numeric", onchange: set("unit", true) })),
+    notationField(),
+    field("Repeat (ms)", el("input.w60", { value: p.intervalMs, inputMode: "numeric", onchange: set("intervalMs", true) })),
+    check("32-bit registers", p.reg32, (on) => { p.reg32 = on; if (on) for (const r of p.registers) if (!SIZES[r.type] && r.type !== "text") r.type = "f32"; push(); drawData(); }, { title: "Enron Modbus: every register holds 4 bytes" }),
+    el("button.main", { type: "submit" }, "Read once"),
+    el("button", { type: "button", onclick: () => addRegister(p) }, "Add register"),
+    el("button", { type: "button", title: "Saves the labels and settings to a CSV file, which a spreadsheet can edit", onclick: () => saveList(p) }, "Save list"));
+  const box = el("div.scroll", { id: "values" });
+  fill(root, form, el("div", { id: "outcome" }), box);
+  box.rows = new Map(p.registers.map((r) => [r.id, registerRow(p, r)]));
+  fill(box, p.registers.length
+    ? el("table.registers", {}, el("thead", {}, el("tr", {}, ["Label", "Table", "Address", "Type", "Value", "Unit", "Chart", ""].map((h) => el("th", {}, h)))), el("tbody", {}, [...box.rows.values()].map((x) => x.tr)))
+    : el("p.empty", {}, "This list has no registers. Press \"Add register\" to begin."));
+  drawResult();
+}
+
+function registerRow(p, r) {
+  const n = S.config.notation, bits = isBits(r.fc), id = p.id + "/" + r.id;
+  const name = () => r.label || r.address;
+  const set = (v) => { Object.assign(r, v); push(); };
+  const value = el("td.v");
+  const ok = parse(r.address, n, r.fc) !== null;
+  const tr = el("tr", {},
+    el("td", {}, el("input", { value: r.label, placeholder: "Add a label", "aria-label": "Label of " + r.address, onchange: (e) => set({ label: e.target.value.trim() }) })),
+    el("td", {}, select(SHORT_TABLES, r.fc, (v) => {
+      const a = parse(r.address, n, r.fc), fc = Number(v);
+      set({ fc, address: a === null ? r.address : format(a, n, fc), type: isBits(fc) ? "bit" : r.type === "bit" ? (p.reg32 ? "f32" : "u16") : r.type }); drawData();
+    }, { "aria-label": "Table of " + name() })),
+    el("td.a", {}, el("input" + (ok ? "" : ".invalid"), { value: r.address, "aria-label": "Address of " + name(), onchange: (e) => {
+      const address = e.target.value.trim(), fc = (n === "modicon" && tableOf(address)) || r.fc;
+      set({ address, fc, type: isBits(fc) ? "bit" : r.type === "bit" ? "u16" : r.type }); drawData();
+    } })),
+    el("td", {}, bits ? "Bit" : select(TYPES, r.type, (v) => set({ type: v }), { "aria-label": "Type of " + name() })),
+    value,
+    el("td", {}, el("input.unit", { value: r.unit || "", "aria-label": "Unit of " + name(), onchange: (e) => set({ unit: e.target.value.trim() }) })),
+    el("td", {}, chartBoxFor(id, name(), false)),
+    el("td", { style: "white-space:nowrap" }, !bits && el("button.plain", { onclick: () => registerDialog(r, set) }, "Scale"),
+      (r.fc === 1 || r.fc === 3) && el("button.plain", { onclick: () => {
+        const x = S.results[p.id]?.rows?.find((q) => q.key === r.id);
+        prefill({ unit: p.unit, fc: r.fc, reg32: p.reg32, order: r.order, fields: { [r.id]: r } }, { key: r.id, address: r.address, type: r.type, hex: x?.hex || Array((r.chars || 2) + ((r.chars || 2) % 2)).fill("00").join(" ") }, x?.value || "");
+      } }, "Write"),
+      el("button.plain", { title: "Remove this register", "aria-label": "Remove " + name(), onclick: () => {
+        p.registers.splice(p.registers.indexOf(r), 1); charted.delete(id); history.delete(id); push(); drawData(); drawPolls(); drawTrends();
+      } }, "✕")));
+  return { tr, value };
+}
+function registerDialog(r, set) {
+  ask(r.label || `Register ${r.address}`, "The shown value is the raw value times the factor, plus the offset.", [
+    { key: "scale", label: "Factor", kind: "number" }, { key: "offset", label: "Offset", kind: "number" }, { key: "order", label: "Byte order", kind: "select", options: ORDERS },
+    ...(r.type === "text" ? [{ key: "chars", label: "Characters", kind: "number" }] : []),
+  ], { scale: r.scale || 1, offset: r.offset || 0, order: r.order, chars: r.chars || 2 }, set);
+}
+function listValues(p, r) {
+  const box = $("#values");
+  for (const x of r?.rows || []) {
+    const o = box.rows?.get(x.key);
+    if (!o) continue;
+    const v = x.error ? sentence(x.error) : x.value;
+    if (o.value.textContent !== v) {
+      if (o.seen) { o.value.classList.remove("changed"); void o.value.offsetWidth; o.value.classList.add("changed"); }
+      o.value.textContent = v;
+    }
+    o.value.classList.toggle("none", !!x.error);
+    o.value.title = x.hex ? "Bytes " + x.hex : "";
+    o.seen = true;
+  }
 }
 
 // ---- Side panel -------------------------------------------------------------

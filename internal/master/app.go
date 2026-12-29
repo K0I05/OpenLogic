@@ -2,6 +2,7 @@ package master
 
 import (
 	"context"
+	"errors"
 
 	"github.com/K0I05/OpenLogic/internal/link"
 	"github.com/K0I05/OpenLogic/internal/modbus"
@@ -65,6 +66,18 @@ func NewApp(name, slug string, e *Engine) *ui.App {
 			"unlock": ui.Call(func(_ context.Context, q on) (any, error) {
 				e.setStatus(func(s *Status) { s.Unlock = q.On })
 				return true, nil
+			}),
+			"export-list": ui.Call(func(_ context.Context, q byID) (any, error) {
+				c := e.Config()
+				for _, p := range c.Polls {
+					if p.ID == q.ID && p.Kind == ListKind {
+						return ListCSV(p, c.Notation)
+					}
+				}
+				return nil, errors.New("this list no longer exists")
+			}),
+			"import-list": ui.Call(func(_ context.Context, q struct{ Text string }) (any, error) {
+				return ParseListCSV(q.Text, e.Config().Notation)
 			}),
 			"send":        ui.Call(func(ctx context.Context, q byID) (any, error) { return e.RunPoll(ctx, q.ID) }),
 			"write":       ui.Call(func(ctx context.Context, q WriteRequest) (any, error) { return e.Write(ctx, q) }),
