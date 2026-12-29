@@ -91,6 +91,17 @@ td input:not([type=checkbox]), td select { border-color: transparent; background
 td select { min-width: 100px; padding-block: 0; }
 td select option { background: var(--face); }
 td input:hover, td select:hover, td input:focus, td select:focus { border-color: var(--strong) !important; }
+td.v.none { font-size: 12px; font-weight: 400; color: var(--bad); }
+.registers td, .registers th { padding-inline: 3px; }
+.registers td input:not([type=checkbox]), .registers td select { padding-inline: 4px; }
+.registers th:first-child, .registers td:first-child { padding-left: 8px; }
+.registers td:first-child input { min-width: 112px; font-weight: 700; }
+.registers td select { min-width: 88px; }
+.registers td:nth-child(4) select { min-width: 112px; }
+.registers td.a input { width: 60px; }
+.registers td.v { min-width: 78px; }
+.registers td input.unit { width: 52px; }
+.registers td .plain { padding-inline: 4px; }
 td.v input { font-weight: 700; font-size: 14px; }
 td.changed { animation: flash 1s ease-out; }
 @keyframes flash { from { background: var(--flash); } }

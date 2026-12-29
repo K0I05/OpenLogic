@@ -46,9 +46,12 @@ type Field struct {
 	Unit   string      `json:"unit,omitempty"`
 }
 
-// Poll is one read that can be sent once or repeatedly.
+// Poll is one read that can be sent once or repeatedly. A register list is a
+// poll of kind ListKind: it reads Registers, and Address, Count, FC, Order, Type
+// and Fields do not apply.
 type Poll struct {
 	ID         string           `json:"id"`
+	Kind       string           `json:"kind,omitempty"`
 	Name       string           `json:"name"`
 	Unit       int              `json:"unit"`
 	FC         byte             `json:"fc"`
@@ -61,6 +64,7 @@ type Poll struct {
 	IntervalMs int              `json:"intervalMs"`
 	Enabled    bool             `json:"enabled"`
 	Fields     map[string]Field `json:"fields,omitempty"` // key: offset in 16-bit units, or bits
+	Registers  []Register       `json:"registers,omitempty"`
 }
 
 // Config is everything a session stores.
@@ -88,16 +92,17 @@ type Row struct {
 
 // Result is the last answer to a poll, with its statistics.
 type Result struct {
-	ID       string    `json:"id"`
-	Outcome  Outcome   `json:"outcome"`
-	Message  string    `json:"message"`
-	Hints    []string  `json:"hints"`
-	Time     time.Time `json:"time"`
-	Ms       float64   `json:"ms"`
-	Rows     []Row     `json:"rows"`
-	RowsTime time.Time `json:"rowsTime"`
-	Stats    Stats     `json:"stats"`
-	pdu      []byte
+	ID       string             `json:"id"`
+	Outcome  Outcome            `json:"outcome"`
+	Message  string             `json:"message"`
+	Hints    []string           `json:"hints"`
+	Time     time.Time          `json:"time"`
+	Ms       float64            `json:"ms"`
+	Rows     []Row              `json:"rows"`
+	RowsTime time.Time          `json:"rowsTime"`
+	Stats    Stats              `json:"stats"`
+	pdu      []byte             // last reply of a range
+	got      map[string]reading // last replies of a register list
 }
 
 // Stats summarises the replies to one poll.
@@ -237,7 +242,9 @@ func (e *Engine) SetConfig(c Config) error {
 			continue
 		}
 		o := old[p.ID]
-		if o.Unit != p.Unit || o.FC != p.FC || o.Address != p.Address || o.Count != p.Count || o.Reg32 != p.Reg32 {
+		if p.Kind == ListKind {
+			r.Rows = listRows(p, c.Notation, r.got)
+		} else if o.Unit != p.Unit || o.FC != p.FC || o.Address != p.Address || o.Count != p.Count || o.Reg32 != p.Reg32 {
 			r.pdu, r.Rows = nil, nil // the old data belongs to other registers
 		} else if r.pdu != nil {
 			r.Rows = decodeRows(p, c.Notation, r.pdu)
@@ -282,6 +289,12 @@ func (c *Config) check() error {
 			return errors.New("every poll needs its own ID")
 		}
 		seen[p.ID] = true
+		if p.Kind == ListKind {
+			if err := p.checkList(); err != nil {
+				return err
+			}
+			p.FC = modbus.FCReadHolding
+		}
 		if !modbus.IsRead(p.FC) {
 			return fmt.Errorf("poll %q uses function %d, which is not a read", p.Name, p.FC)
 		}
@@ -550,6 +563,9 @@ func (e *Engine) RunPoll(ctx context.Context, id string) (Result, error) {
 	if !found {
 		return Result{}, errors.New("this poll no longer exists")
 	}
+	if p.Kind == ListKind {
+		return e.runList(ctx, p, notation, retries, wide)
+	}
 	pdu, flexible, err := p.request(notation)
 	if err == nil {
 		err = checkUnit(p.Unit, wide)
@@ -655,24 +671,7 @@ func decodeRows(p Poll, n modbus.Notation, pdu []byte) []Row {
 		row.Type = string(t)
 		b := data[off : off+size]
 		row.Hex = modbus.HexString(b)
-		text, num, err := modbus.DecodeValue(t, b, p.Order)
-		if err != nil {
-			row.Error = err.Error()
-		} else if t.Numeric() {
-			if f.Scale != 0 && f.Scale != 1 || f.Offset != 0 {
-				s := f.Scale
-				if s == 0 {
-					s = 1
-				}
-				num = num*s + f.Offset
-				text = strconv.FormatFloat(num, 'g', 10, 64)
-			}
-			if !math.IsNaN(num) && !math.IsInf(num, 0) {
-				v := num
-				row.Num = &v
-			}
-		}
-		row.Value = text
+		row.decode(t, b, p.Order, f.Scale, f.Offset)
 		rows = append(rows, row)
 		off += size
 	}
@@ -825,7 +824,7 @@ func (e *Engine) logRow(p Poll, r Result) {
 			h += " (" + row.Unit + ")"
 		}
 		head = append(head, h)
-		if r.Outcome == OK {
+		if r.Outcome == OK || p.Kind == ListKind { // lists have no value where a read failed
 			line = append(line, row.Value)
 		}
 	}
